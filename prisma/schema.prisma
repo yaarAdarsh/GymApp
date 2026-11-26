@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Every business table carries gymId. All queries in the app are scoped by it,
+// which is what makes this a multi-tenant app (one deployment, many gyms).
+
+enum Role {
+  OWNER
+  STAFF
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  OTHER
+}
+
+model Gym {
+  id          String       @id @default(cuid())
+  name        String
+  createdAt   DateTime     @default(now())
+  users       User[]
+  members     Member[]
+  plans       Plan[]
+  memberships Membership[]
+  payments    Payment[]
+  attendances Attendance[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  gymId        String
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(OWNER)
+  createdAt    DateTime @default(now())
+  gym          Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+
+  @@index([gymId])
+}
+
+model Plan {
+  id           String       @id @default(cuid())
+  gymId        String
+  name         String
+  durationDays Int
+  price        Int // in rupees
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  gym          Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  memberships  Membership[]
+
+  @@index([gymId])
+}
+
+model Member {
+  id          String       @id @default(cuid())
+  gymId       String
+  name        String
+  phone       String // 10 digits, no country code
+  email       String?
+  notes       String?
+  joinedAt    DateTime     @default(now())
+  gym         Gym          @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+  payments    Payment[]
+  attendances Attendance[]
+
+  @@unique([gymId, phone])
+  @@index([gymId])
+}
+
+// One row per purchased/renewed plan period. endDate is the last valid day (inclusive).
+model Membership {
+  id         String    @id @default(cuid())
+  gymId      String
+  memberId   String
+  planId     String
+  startDate  DateTime
+  endDate    DateTime
+  price      Int // price charged at purchase time
+  paidAmount Int       @default(0)
+  dueAmount  Int       @default(0)
+  createdAt  DateTime  @default(now())
+  gym        Gym       @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member     Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan       Plan      @relation(fields: [planId], references: [id])
+  payments   Payment[]
+
+  @@index([gymId, endDate])
+  @@index([memberId])
+  @@index([gymId, dueAmount])
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  gymId        String
+  memberId     String
+  membershipId String
+  amount       Int
+  method       PaymentMethod @default(CASH)
+  paidAt       DateTime      @default(now())
+  gym          Gym           @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member       Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  membership   Membership    @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([gymId, paidAt])
+  @@index([memberId])
+}
+
+model Attendance {
+  id          String   @id @default(cuid())
+  gymId       String
+  memberId    String
+  checkedInAt DateTime @default(now())
+  gym         Gym      @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member      Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([gymId, checkedInAt])
+  @@index([memberId, checkedInAt])
+}
